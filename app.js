@@ -47,6 +47,51 @@ const demoAddresses = {
   IN261116000004: { recipient: legacyShipments[1].recipient, postalCode: '603000', address: legacyShipments[1].address },
   IN261116000001: { recipient: legacyShipments[2].recipient, postalCode: '190000', address: legacyShipments[2].address },
 };
+
+const officeDateFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const storageDateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' });
+
+function officeDate(now = new Date()) {
+  const parts = Object.fromEntries(officeDateFormatter.formatToParts(now).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function addDays(date, days) {
+  const result = new Date(`${date}T00:00:00Z`);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
+
+const demoStartDate = officeDate();
+// Таблица заказчика не содержит дат хранения. Эти даты имитируют сведения «Кладовой».
+const demoStorageDates = {
+  IN261116000437: addDays(demoStartDate, -1),
+  IN261116000255: demoStartDate,
+  IN261116000288: addDays(demoStartDate, 3),
+};
+
+function dispatchStatus(shipment, today) {
+  if (shipment.type === origins['Досылка почты'].type) {
+    return { code: 'forwarded', eligible: true, label: 'К отправке', reason: 'Оформлен досыл' };
+  }
+  if (shipment.type === origins['Возврат'].type) {
+    return { code: 'returned', eligible: true, label: 'К отправке', reason: 'Оформлен возврат' };
+  }
+
+  const date = shipment.storageUntil;
+  const timestamp = Date.parse(`${date}T00:00:00Z`);
+  if (shipment.type !== origins['Приём'].type || !Number.isFinite(timestamp)
+      || new Date(timestamp).toISOString().slice(0, 10) !== date) {
+    return { code: 'unknown', eligible: false, label: 'Срок хранения неизвестен', reason: 'Нет даты окончания хранения' };
+  }
+  if (date < today) {
+    return { code: 'expired', eligible: true, label: 'К отправке', reason: 'Срок хранения истёк', date };
+  }
+  return { code: 'stored', eligible: false, label: 'На хранении', reason: 'Срок хранения ещё действует', date };
+}
+
 const localIdPattern = /^(?:IN\d{12}|\d{14})$/;
 const internationalIdPattern = /^[A-Z]{2}\d{9}[\dX]?[A-Z]{2}$/;
 const shipments = new Map(legacyShipments.map((shipment) => [shipment.id, { ...shipment, hasDemoAddress: true }]));
@@ -58,6 +103,7 @@ for (const [id, kind, weight, shortName, mailCategory, dispatch, origin] of cust
     recipient: '', postalCode: '', address: '',
     ...demoAddresses[id],
     hasDemoAddress: Object.hasOwn(demoAddresses, id),
+    storageUntil: demoStorageDates[id],
   });
 }
 
@@ -77,11 +123,19 @@ const confirmButton = byId('confirm-button');
 const editButton = byId('edit-button');
 const cardNotice = byId('card-notice');
 const announcement = byId('announcement');
+const dispatchFilter = byId('dispatch-filter');
+const dispatchList = byId('dispatch-list');
+const dispatchPrev = byId('dispatch-prev');
+const dispatchNext = byId('dispatch-next');
 const editableFields = ['recipient', 'postalCode', 'address', 'kind', 'weight', 'mailCategory', 'dispatch'];
-const weightFormatter = new Intl.NumberFormat('ru-RU');
+const numberFormatter = new Intl.NumberFormat('ru-RU');
 const savedShipments = new Map();
 const sampleButtons = new Map();
+const dispatchPageSize = 8;
 let currentShipment = null;
+let dispatchDay;
+let dispatchQueue = [];
+let dispatchPage = 0;
 
 for (const field of ['kind', 'mailCategory', 'dispatch']) {
   const options = new Set(Array.from(shipments.values(), (shipment) => shipment[field]));
@@ -136,6 +190,21 @@ function missingDetails(shipment) {
     || (localIdPattern.test(shipment.id) && !shipment.postalCode);
 }
 
+function renderShipmentDispatch() {
+  if (!currentShipment) return;
+
+  const status = dispatchStatus(currentShipment, dispatchDay);
+  byId('shipment-dispatch').dataset.eligible = String(status.eligible);
+  byId('shipment-dispatch-label').textContent = status.label;
+  byId('shipment-dispatch-reason').textContent = status.reason;
+  byId('shipment-storage').hidden = !status.date;
+  if (status.date) {
+    const date = byId('shipment-storage-date');
+    date.dateTime = status.date;
+    date.textContent = storageDateFormatter.format(new Date(`${status.date}T00:00:00Z`));
+  }
+}
+
 function renderShipment() {
   const found = currentShipment !== null;
   emptyState.hidden = found;
@@ -150,8 +219,9 @@ function renderShipment() {
   shipmentId.textContent = currentShipment.id;
   byId('shipment-type').textContent = currentShipment.type;
   byId('shipment-source').textContent = currentShipment.source;
+  renderShipmentDispatch();
   for (const field of editableFields) byId(`record-${field}`).textContent = currentShipment[field] || 'Не указано';
-  if (currentShipment.weight > 0) byId('record-weight').textContent = `${weightFormatter.format(currentShipment.weight)} г`;
+  if (currentShipment.weight > 0) byId('record-weight').textContent = `${numberFormatter.format(currentShipment.weight)} г`;
   byId('record-shortName').textContent = currentShipment.shortName ?? '';
   byId('short-name-field').hidden = !currentShipment.shortName;
   sourceNote.textContent = currentShipment.hasDemoAddress
@@ -173,8 +243,9 @@ function closeEditor() {
   recordView.hidden = false;
 }
 
-function findShipment(sampleId) {
+function findShipment(selectedId) {
   announcement.textContent = '';
+  refreshDispatchDay();
   if (!editForm.hidden) {
     const message = 'Сохраните или отмените исправления перед новым поиском.';
     searchError.textContent = message;
@@ -183,7 +254,7 @@ function findShipment(sampleId) {
     return;
   }
 
-  const id = sampleId ?? trackingInput.value.replace(/[\s-]/g, '').toUpperCase().replace(/Е/g, 'E').replace(/Х/g, 'X');
+  const id = selectedId ?? trackingInput.value.replace(/[\s-]/g, '').toUpperCase().replace(/Е/g, 'E').replace(/Х/g, 'X');
   trackingInput.value = id;
   let error = '';
   if (!id) {
@@ -202,34 +273,106 @@ function findShipment(sampleId) {
     announcement.textContent = error;
     trackingInput.focus();
     trackingInput.select();
-  } else if (sampleId) {
+  } else if (selectedId) {
     shipmentId.focus();
-    announcement.textContent = 'Отправление найдено.';
+    announcement.textContent = `Отправление найдено. ${byId('shipment-dispatch-label').textContent}.`;
   } else {
     trackingInput.focus();
     trackingInput.select();
-    announcement.textContent = `Отправление ${id} найдено. ${reviewStatus.textContent}.`;
+    announcement.textContent = `Отправление ${id} найдено. ${byId('shipment-dispatch-label').textContent}. ${reviewStatus.textContent}.`;
   }
 }
 
-for (const sampleId of Object.keys(demoAddresses)) {
-  const shipment = shipments.get(sampleId);
-  const item = document.createElement('li');
+function createShipmentButton(id, caption) {
   const button = document.createElement('button');
   const code = document.createElement('span');
   const type = document.createElement('span');
   button.type = 'button';
   button.className = 'sample-button';
   code.className = 'sample-code';
-  code.textContent = shipment.id;
+  code.textContent = id;
   type.className = 'sample-type';
-  type.textContent = shipment.type;
+  type.textContent = caption;
   button.append(code, type);
-  button.addEventListener('click', () => findShipment(shipment.id));
-  sampleButtons.set(shipment.id, button);
+  button.addEventListener('click', () => findShipment(id));
+  return button;
+}
+
+function renderDispatchQueue() {
+  const filter = dispatchFilter.value;
+  const entries = filter ? dispatchQueue.filter(({ status }) => status.code === filter) : dispatchQueue;
+  const lastPage = Math.max(0, Math.ceil(entries.length / dispatchPageSize) - 1);
+  dispatchPage = Math.min(dispatchPage, lastPage);
+  const start = dispatchPage * dispatchPageSize;
+  const end = Math.min(start + dispatchPageSize, entries.length);
+  const items = entries.slice(start, end).map(({ id, status }) => {
+    const item = document.createElement('li');
+    item.append(createShipmentButton(id, status.reason));
+    return item;
+  });
+  dispatchList.replaceChildren(...items);
+  dispatchPrev.disabled = dispatchPage === 0;
+  dispatchNext.disabled = dispatchPage >= lastPage;
+  byId('dispatch-range').textContent = entries.length
+    ? `${numberFormatter.format(start + 1)}–${numberFormatter.format(end)} из ${numberFormatter.format(entries.length)}`
+    : 'Нет отправлений по этой причине.';
+}
+
+function refreshDispatchDay() {
+  const today = officeDate();
+  if (dispatchDay === today) return;
+
+  dispatchDay = today;
+  dispatchQueue = [];
+  for (const [id] of customerShipmentRows) {
+    const status = dispatchStatus(shipments.get(id), today);
+    if (status.eligible) dispatchQueue.push({ id, status });
+  }
+  for (const [id, button] of sampleButtons) {
+    const shipment = shipments.get(id);
+    if (shipment.type !== origins['Приём'].type) continue;
+
+    const status = dispatchStatus(shipment, today);
+    const caption = status.eligible ? status.reason : status.label;
+    button.lastElementChild.textContent = status.date === today ? 'Последний день хранения' : caption;
+  }
+  byId('dispatch-count').textContent = numberFormatter.format(dispatchQueue.length);
+  renderDispatchQueue();
+  renderShipmentDispatch();
+}
+
+const sampleIds = [
+  'IN261116000437',
+  'IN261116000004',
+  'IN261116000001',
+  'IN261116000255',
+  'IN261116000288',
+  'IN261116000438',
+];
+
+for (const id of sampleIds) {
+  const item = document.createElement('li');
+  const button = createShipmentButton(id, shipments.get(id).type);
+  sampleButtons.set(id, button);
   item.append(button);
   sampleList.append(item);
 }
+
+refreshDispatchDay();
+setInterval(refreshDispatchDay, 60_000);
+document.addEventListener('visibilitychange', refreshDispatchDay);
+dispatchFilter.addEventListener('change', () => {
+  dispatchPage = 0;
+  renderDispatchQueue();
+});
+dispatchPrev.addEventListener('click', () => {
+  dispatchPage -= 1;
+  renderDispatchQueue();
+});
+dispatchNext.addEventListener('click', () => {
+  dispatchPage += 1;
+  renderDispatchQueue();
+});
 
 searchForm.addEventListener('submit', (event) => {
   event.preventDefault();

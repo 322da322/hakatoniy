@@ -23,10 +23,37 @@
     <div class="page-heading">
       <div>
         <h1>Поиск отправления</h1>
-        <p>Отсканируйте штрихкод или введите номер отправления вручную.</p>
+        <p>Найдите отправление по ШПИ или откройте список к отправке.</p>
       </div>
       <span class="demo-badge">Тестовая база</span>
     </div>
+
+    <details class="panel dispatch-queue" id="dispatch-queue">
+      <summary>
+        <span class="queue-title">К отправке</span>
+        <span class="queue-count" id="dispatch-count"></span>
+      </summary>
+      <div class="queue-body">
+        <p class="hint">Список по типу и сроку хранения. Проверка данных выполняется в карточке.</p>
+        <div class="queue-filter">
+          <label for="dispatch-filter">Причина отправки</label>
+          <select id="dispatch-filter">
+            <option value="">Все причины</option>
+            <option value="forwarded">Досыл</option>
+            <option value="returned">Возврат</option>
+            <option value="expired">Истёк срок хранения</option>
+          </select>
+        </div>
+        <ul class="sample-list" id="dispatch-list" aria-label="Отправления к отправке"></ul>
+        <div class="queue-footer">
+          <p class="hint queue-range" id="dispatch-range" role="status"></p>
+          <div class="queue-controls">
+            <button class="button secondary" id="dispatch-prev" type="button">Предыдущая</button>
+            <button class="button secondary" id="dispatch-next" type="button">Следующая</button>
+          </div>
+        </div>
+      </div>
+    </details>
 
     <div class="work-grid">
       <section class="panel search-panel" aria-labelledby="search-title">
@@ -53,7 +80,7 @@
             <div class="parcel"><span class="parcel-label"></span></div>
           </div>
           <h3>Ожидаем штрихкод</h3>
-          <p>После поиска здесь появятся тип отправления, источник и данные для проверки.</p>
+          <p>После поиска здесь появятся статус отправки и данные для проверки.</p>
         </div>
 
         <div class="shipment-details" id="shipment-details" hidden>
@@ -64,6 +91,11 @@
               <div><dt>Источник</dt><dd id="shipment-source"></dd></div>
             </dl>
           </div>
+          <section class="dispatch-status" id="shipment-dispatch" aria-labelledby="shipment-dispatch-label">
+            <h3 id="shipment-dispatch-label"></h3>
+            <p id="shipment-dispatch-reason"></p>
+            <p id="shipment-storage" hidden>Последний день хранения (демо) <time id="shipment-storage-date"></time></p>
+          </section>
           <p class="hint" id="source-note"></p>
 
           <div id="record-view">
