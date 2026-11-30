@@ -96,15 +96,53 @@ const localIdPattern = /^(?:IN\d{12}|\d{14})$/;
 const internationalIdPattern = /^[A-Z]{2}\d{9}[\dX]?[A-Z]{2}$/;
 const shipments = new Map(legacyShipments.map((shipment) => [shipment.id, { ...shipment, hasDemoAddress: true }]));
 
-for (const [id, kind, weight, shortName, mailCategory, dispatch, origin] of customerShipmentRows) {
-  shipments.set(id, {
-    id, kind, weight, shortName, mailCategory, dispatch,
-    ...origins[origin],
-    recipient: '', postalCode: '', address: '',
-    ...demoAddresses[id],
-    hasDemoAddress: Object.hasOwn(demoAddresses, id),
-    storageUntil: demoStorageDates[id],
+function readExcelShipments(bytes) {
+  const columns = [
+    ['Штриховой идентификатор отправления', 'ШПИ'],
+    ['Вид отправления'],
+    ['Вес, г'],
+    ['Сокращенное наименование'],
+    ['Категория отправления', 'Категория'],
+    ['Способ пересылки'],
+    ['Признак происхождения', 'Происхождение'],
+  ];
+  const normalizeHeader = (value) => String(value).trim().toLowerCase().replace(/ё/g, 'е');
+  const workbook = XLSX.read(bytes);
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const [headers = [], ...rows] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true });
+  const normalizedHeaders = headers.map(normalizeHeader);
+  const indexes = columns.map((names) => {
+    const aliases = names.map(normalizeHeader);
+    return normalizedHeaders.findIndex((header) => aliases.includes(header));
   });
+  const missingColumn = indexes.indexOf(-1);
+  if (missingColumn !== -1) throw new Error(`В таблице отсутствует колонка «${columns[missingColumn][0]}».`);
+
+  const imported = new Map();
+  for (const [index, row] of rows.entries()) {
+    const values = indexes.map((column) => String(row[column] ?? '').trim());
+    if (values.every((value) => !value)) continue;
+
+    const [tracking, kind, grams, shortName, mailCategory, dispatch, origin] = values;
+    const id = tracking.toUpperCase();
+    const weight = Number(grams.replace(',', '.'));
+    if ((!localIdPattern.test(id) && !internationalIdPattern.test(id))
+        || !Object.hasOwn(origins, origin) || !Number.isFinite(weight) || weight < 0
+        || imported.has(id)) {
+      throw new Error(`Проверьте ШПИ, вес и происхождение в строке ${index + 2}.`);
+    }
+
+    imported.set(id, {
+      id, kind, weight, shortName, mailCategory, dispatch,
+      ...origins[origin],
+      recipient: '', postalCode: '', address: '',
+      ...demoAddresses[id],
+      hasDemoAddress: Object.hasOwn(demoAddresses, id),
+      storageUntil: demoStorageDates[id],
+    });
+  }
+  if (!imported.size) throw new Error('В таблице нет отправлений.');
+  return imported;
 }
 
 const byId = (id) => document.getElementById(id);
@@ -136,14 +174,14 @@ let currentShipment = null;
 let dispatchDay;
 let dispatchQueue = [];
 let dispatchPage = 0;
+let excelShipments = new Map();
+let excelMessage = 'Загрузка Excel…';
 
-for (const field of ['kind', 'mailCategory', 'dispatch']) {
-  const options = new Set(Array.from(shipments.values(), (shipment) => shipment[field]));
-  for (const value of [...options].sort((a, b) => a.localeCompare(b, 'ru'))) {
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = value;
-    editForm.elements[field].append(option);
+function renderEditOptions() {
+  for (const field of ['kind', 'mailCategory', 'dispatch']) {
+    const values = new Set(Array.from(shipments.values(), (shipment) => shipment[field]));
+    editForm.elements[field].replaceChildren(...[...values].sort((a, b) => a.localeCompare(b, 'ru'))
+      .map((value) => new Option(value, value)));
   }
 }
 
@@ -163,7 +201,10 @@ function loadShipment(shipment) {
 
 function saveShipment(shipment) {
   const values = { reviewed: shipment.reviewed };
-  for (const field of editableFields) values[field] = shipment[field];
+  const original = shipments.get(shipment.id);
+  for (const field of editableFields) {
+    if (shipment[field] !== original[field]) values[field] = shipment[field];
+  }
   savedShipments.set(shipment.id, values);
   try {
     localStorage.setItem(`outgoing-mail:v1:${shipment.id}`, JSON.stringify(values));
@@ -226,7 +267,7 @@ function renderShipment() {
   byId('short-name-field').hidden = !currentShipment.shortName;
   sourceNote.textContent = currentShipment.hasDemoAddress
     ? 'ФИО получателя и адрес вымышлены.'
-    : 'В тестовой базе нет данных получателя. Для демо используйте вымышленные ФИО и адрес.';
+    : 'В таблице Excel нет данных получателя. Для демо используйте вымышленные ФИО и адрес.';
 
   const incomplete = missingDetails(currentShipment);
   const reviewed = currentShipment.reviewed && !incomplete;
@@ -260,11 +301,13 @@ function findShipment(selectedId) {
   if (!id) {
     error = 'Введите идентификатор или отсканируйте штрихкод.';
   } else if (!localIdPattern.test(id) && !internationalIdPattern.test(id)) {
-    error = 'Проверьте формат ШПИ. Пример из тестовой базы: IN261116000437.';
+    error = 'Проверьте формат ШПИ. Пример: IN261116000437.';
   }
 
   const result = error ? undefined : shipments.get(id);
-  if (!error && !result) error = 'Отправление с таким номером не найдено. Проверьте номер или повторите сканирование.';
+  if (!error && !result) {
+    error = excelMessage || 'Отправление с таким номером не найдено. Проверьте номер или повторите сканирование.';
+  }
   currentShipment = result ? loadShipment(result) : null;
   setSearchError(error);
   setCardNotice();
@@ -315,7 +358,7 @@ function renderDispatchQueue() {
   dispatchNext.disabled = dispatchPage >= lastPage;
   byId('dispatch-range').textContent = entries.length
     ? `${numberFormatter.format(start + 1)}–${numberFormatter.format(end)} из ${numberFormatter.format(entries.length)}`
-    : 'Нет отправлений по этой причине.';
+    : excelMessage || 'Нет отправлений по этой причине.';
 }
 
 function refreshDispatchDay() {
@@ -324,8 +367,8 @@ function refreshDispatchDay() {
 
   dispatchDay = today;
   dispatchQueue = [];
-  for (const [id] of customerShipmentRows) {
-    const status = dispatchStatus(shipments.get(id), today);
+  for (const [id, shipment] of excelShipments) {
+    const status = dispatchStatus(shipment, today);
     if (status.eligible) dispatchQueue.push({ id, status });
   }
   for (const [id, button] of sampleButtons) {
@@ -336,7 +379,7 @@ function refreshDispatchDay() {
     const caption = status.eligible ? status.reason : status.label;
     button.lastElementChild.textContent = status.date === today ? 'Последний день хранения' : caption;
   }
-  byId('dispatch-count').textContent = numberFormatter.format(dispatchQueue.length);
+  byId('dispatch-count').textContent = excelMessage ? '' : numberFormatter.format(dispatchQueue.length);
   renderDispatchQueue();
   renderShipmentDispatch();
 }
@@ -350,14 +393,63 @@ const sampleIds = [
   'IN261116000438',
 ];
 
-for (const id of sampleIds) {
-  const item = document.createElement('li');
-  const button = createShipmentButton(id, shipments.get(id).type);
-  sampleButtons.set(id, button);
-  item.append(button);
-  sampleList.append(item);
+async function loadExcel(file) {
+  const status = byId('excel-status');
+  const picker = byId('excel-picker');
+  const input = byId('excel-file');
+  input.disabled = true;
+  excelMessage = 'Загрузка Excel…';
+  status.textContent = excelMessage;
+  renderDispatchQueue();
+  try {
+    let bytes;
+    if (file) {
+      bytes = await file.arrayBuffer();
+    } else {
+      const response = await fetch('testbd.xlsx', { cache: 'no-cache' });
+      if (!response.ok) throw new Error('Не удалось загрузить testbd.xlsx.');
+      bytes = await response.arrayBuffer();
+    }
+    excelShipments = readExcelShipments(bytes);
+    for (const [id, shipment] of excelShipments) shipments.set(id, shipment);
+    renderEditOptions();
+    for (const id of sampleIds) {
+      if (!excelShipments.has(id)) continue;
+      const item = document.createElement('li');
+      const button = createShipmentButton(id, shipments.get(id).type);
+      sampleButtons.set(id, button);
+      item.append(button);
+      sampleList.append(item);
+    }
+    byId('samples-panel').hidden = !sampleButtons.size;
+    excelMessage = '';
+    status.textContent = `Записей в Excel — ${numberFormatter.format(excelShipments.size)}`;
+    picker.hidden = true;
+    setSearchError();
+  } catch (error) {
+    excelMessage = 'Выберите таблицу отправлений (.xlsx).';
+    status.textContent = error.message || 'Не удалось прочитать таблицу Excel.';
+    picker.hidden = false;
+  } finally {
+    input.value = '';
+    input.disabled = false;
+    dispatchDay = undefined;
+    refreshDispatchDay();
+  }
 }
 
+renderEditOptions();
+byId('excel-file').addEventListener('change', (event) => {
+  const [file] = event.target.files;
+  if (file) loadExcel(file);
+});
+if (location.protocol === 'file:') {
+  excelMessage = 'Выберите таблицу отправлений (.xlsx).';
+  byId('excel-status').textContent = excelMessage;
+  byId('excel-picker').hidden = false;
+} else {
+  loadExcel();
+}
 refreshDispatchDay();
 setInterval(refreshDispatchDay, 60_000);
 document.addEventListener('visibilitychange', refreshDispatchDay);

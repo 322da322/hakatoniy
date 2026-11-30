@@ -32,7 +32,7 @@ button { cursor: pointer; }
 .page-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 22px; margin-bottom: 30px; }
 .page-heading h1 { font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.12; letter-spacing: -.035em; }
 .page-heading p { color: var(--muted); margin-top: 12px; line-height: 1.55; }
-.demo-badge { flex: none; color: #2c4d75; background: #e4edf8; border: 1px solid #d5e2f3; border-radius: 6px; padding: 7px 11px; font-size: .875rem; font-weight: 600; }
+.demo-badge { max-width: min(100%, 280px); color: #2c4d75; background: #e4edf8; border: 1px solid #d5e2f3; border-radius: 6px; padding: 7px 11px; font-size: .875rem; font-weight: 600; }
 
 .dispatch-queue { margin-bottom: 20px; }
 .dispatch-queue summary { display: flex; align-items: center; gap: 12px; padding: 15px 22px; min-height: 56px; border-radius: 15px; cursor: pointer; list-style: none; }
@@ -41,6 +41,7 @@ button { cursor: pointer; }
 .dispatch-queue[open] summary::before { transform: translateY(-2px) rotate(45deg); }
 .queue-title { font-weight: 650; }
 .queue-count { color: var(--blue); background: #e9efff; border-radius: 6px; padding: 3px 8px; font-size: .875rem; font-weight: 650; }
+.queue-count:empty { display: none; }
 .queue-body { padding: 12px 22px 18px; border-top: 1px solid var(--border); }
 .queue-filter { max-width: 300px; margin-top: 16px; }
 .queue-footer, .queue-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -64,6 +65,7 @@ input, select { display: block; width: 100%; min-height: 46px; padding: 10px 12p
 input::placeholder { color: #647692; opacity: 1; }
 select { appearance: none; padding-right: 32px; background-image: linear-gradient(45deg, transparent 50%, #53647d 50%), linear-gradient(135deg, #53647d 50%, transparent 50%); background-position: right 16px center, right 11px center; background-size: 5px 5px; background-repeat: no-repeat; }
 #tracking-number { min-height: 54px; border-color: #7799d5; }
+#excel-picker { margin-bottom: 20px; }
 #tracking-number[aria-invalid='true'] { border-color: #bd3540; }
 :focus-visible { outline: 3px solid #4169db; outline-offset: 3px; }
 .hint { color: var(--muted); font-size: .875rem; line-height: 1.5; margin-top: 8px; }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Поиск отправления — Исходящая почта</title>
   <link rel="stylesheet" href="styles.css">
-  <script src="shipments-data.js" defer></script>
+  <script src="xlsx.mini.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -25,7 +25,7 @@
         <h1>Поиск отправления</h1>
         <p>Найдите отправление по ШПИ или откройте список к отправке.</p>
       </div>
-      <span class="demo-badge">Тестовая база</span>
+      <span class="demo-badge" id="excel-status" role="status">Загрузка Excel…</span>
     </div>
 
     <details class="panel dispatch-queue" id="dispatch-queue">
@@ -60,6 +60,10 @@
         <div class="search-heading">
           <span class="scan-icon" aria-hidden="true"></span>
           <h2 id="search-title">Ввод идентификатора</h2>
+        </div>
+        <div id="excel-picker" hidden>
+          <label for="excel-file">Открыть таблицу отправлений (.xlsx)</label>
+          <input type="file" id="excel-file" accept=".xlsx">
         </div>
         <form id="search-form" novalidate>
           <label for="tracking-number">Штриховой почтовый идентификатор</label>
@@ -107,7 +111,7 @@
               <div><dt>Вес</dt><dd id="record-weight"></dd></div>
               <div><dt>Категория</dt><dd id="record-mailCategory"></dd></div>
               <div><dt>Способ пересылки</dt><dd id="record-dispatch"></dd></div>
-              <div class="field-wide" id="short-name-field"><dt>Сокращённое наименование в базе</dt><dd id="record-shortName"></dd></div>
+              <div class="field-wide" id="short-name-field"><dt>Сокращённое наименование</dt><dd id="record-shortName"></dd></div>
             </dl>
             <div class="actions">
               <button class="button primary" id="confirm-button" type="button">Подтвердить данные</button>
@@ -156,7 +160,7 @@
         <div class="sr-only" id="announcement" role="status" aria-atomic="true"></div>
       </section>
 
-      <section class="panel samples-panel" aria-labelledby="samples-title">
+      <section class="panel samples-panel" id="samples-panel" aria-labelledby="samples-title" hidden>
         <h2 id="samples-title">Тестовые отправления</h2>
         <p class="hint">Выберите номер, чтобы открыть карточку.</p>
         <ul class="sample-list" id="sample-list"></ul>
