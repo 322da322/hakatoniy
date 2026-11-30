@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Поиск отправления — Исходящая почта</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="shipments-data.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="layout topbar-inner">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true"></span>
+        Исходящая почта
+      </div>
+      <span class="office">ОПС <strong>114000</strong></span>
+    </div>
+  </header>
+
+  <main class="layout workspace">
+    <div class="page-heading">
+      <div>
+        <h1>Поиск отправления</h1>
+        <p>Отсканируйте штрихкод или введите номер отправления вручную.</p>
+      </div>
+      <span class="demo-badge">Тестовая база</span>
+    </div>
+
+    <div class="work-grid">
+      <section class="panel search-panel" aria-labelledby="search-title">
+        <div class="search-heading">
+          <span class="scan-icon" aria-hidden="true"></span>
+          <h2 id="search-title">Ввод идентификатора</h2>
+        </div>
+        <form id="search-form" novalidate>
+          <label for="tracking-number">Штриховой почтовый идентификатор</label>
+          <input id="tracking-number" name="tracking-number" type="text" placeholder="Например, IN261116000437" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" aria-describedby="search-hint search-error">
+          <p class="hint" id="search-hint">Если сканер отправляет Enter, поиск запустится автоматически.</p>
+          <p class="field-error" id="search-error" hidden></p>
+          <button class="button primary search-button" type="submit">Найти отправление</button>
+        </form>
+      </section>
+
+      <section class="panel shipment-panel" aria-labelledby="shipment-title">
+        <div class="panel-heading">
+          <h2 id="shipment-title">Карточка отправления</h2>
+          <span id="review-status" class="status" hidden></span>
+        </div>
+        <div class="empty-state" id="empty-state">
+          <div class="parcel-illustration" aria-hidden="true">
+            <div class="parcel"><span class="parcel-label"></span></div>
+          </div>
+          <h3>Ожидаем штрихкод</h3>
+          <p>После поиска здесь появятся тип отправления, источник и данные для проверки.</p>
+        </div>
+
+        <div class="shipment-details" id="shipment-details" hidden>
+          <div class="shipment-summary">
+            <h3 class="tracking-value" id="shipment-id" tabindex="-1"></h3>
+            <dl class="shipment-meta">
+              <div><dt>Тип</dt><dd id="shipment-type"></dd></div>
+              <div><dt>Источник</dt><dd id="shipment-source"></dd></div>
+            </dl>
+          </div>
+          <p class="hint" id="source-note"></p>
+
+          <div id="record-view">
+            <dl class="field-grid record-fields">
+              <div><dt>Получатель</dt><dd id="record-recipient"></dd></div>
+              <div><dt>Индекс</dt><dd id="record-postalCode"></dd></div>
+              <div class="field-wide"><dt>Адрес назначения</dt><dd id="record-address"></dd></div>
+              <div><dt>Вид отправления</dt><dd id="record-kind"></dd></div>
+              <div><dt>Вес</dt><dd id="record-weight"></dd></div>
+              <div><dt>Категория</dt><dd id="record-mailCategory"></dd></div>
+              <div><dt>Способ пересылки</dt><dd id="record-dispatch"></dd></div>
+              <div class="field-wide" id="short-name-field"><dt>Сокращённое наименование в базе</dt><dd id="record-shortName"></dd></div>
+            </dl>
+            <div class="actions">
+              <button class="button primary" id="confirm-button" type="button">Подтвердить данные</button>
+              <button class="button secondary" id="edit-button" type="button">Исправить данные</button>
+            </div>
+          </div>
+
+          <form id="edit-form" hidden>
+            <div class="field-grid edit-fields">
+              <div>
+                <label for="edit-recipient">Получатель</label>
+                <input id="edit-recipient" name="recipient" type="text" required maxlength="120">
+              </div>
+              <div>
+                <label for="edit-postalCode">Индекс</label>
+                <input id="edit-postalCode" name="postalCode" type="text" inputmode="numeric" pattern="[0-9]{6}" title="Шесть цифр" required maxlength="6">
+              </div>
+              <div class="field-wide">
+                <label for="edit-address">Адрес назначения</label>
+                <input id="edit-address" name="address" type="text" required maxlength="220">
+              </div>
+              <div>
+                <label for="edit-kind">Вид отправления</label>
+                <select id="edit-kind" name="kind" required></select>
+              </div>
+              <div>
+                <label for="edit-weight">Вес, г</label>
+                <input id="edit-weight" name="weight" type="number" min="1" step="1" required>
+              </div>
+              <div>
+                <label for="edit-mailCategory">Категория</label>
+                <select id="edit-mailCategory" name="mailCategory" required></select>
+              </div>
+              <div>
+                <label for="edit-dispatch">Способ пересылки</label>
+                <select id="edit-dispatch" name="dispatch" required></select>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="button primary" type="submit">Сохранить исправления</button>
+              <button class="button secondary" id="cancel-button" type="button">Отмена</button>
+            </div>
+          </form>
+          <p class="card-notice" id="card-notice" hidden></p>
+        </div>
+        <div class="sr-only" id="announcement" role="status" aria-atomic="true"></div>
+      </section>
+
+      <section class="panel samples-panel" aria-labelledby="samples-title">
+        <h2 id="samples-title">Тестовые отправления</h2>
+        <p class="hint">Выберите номер, чтобы открыть карточку.</p>
+        <ul class="sample-list" id="sample-list"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
